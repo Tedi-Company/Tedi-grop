@@ -271,6 +271,7 @@
         <li><a href="/Tedi-grop/jogos/index.html">Jogos</a></li>
         <li><a href="/Tedi-grop/blog/index.html">Blog</a></li>
         <li><a href="/Tedi-grop/educacao/index.html">Educação</a></li>
+        <li><a href="/Tedi-grop/TediOS/index.html">TediOS</a></li>
         <li><a href="https://tedigroupforum.freeflarum.com/">Forum</a></li>
       </ul>
     </nav>
@@ -324,101 +325,115 @@
   </section>
 
   <footer>
-    &copy; 2025 Tedi Group. Todos os direitos reservados.
+    &copy; 2026 Tedi Group. Projeto independente.
   </footer>
 
     <script>
-    // Lista de frames da animação
-    const frames = [
-      "tedi dançante.png",
-      "tedi dançante2.png",
-      "tedi dançante3.png",
-      "tedi dançante4.png"
-    ];
+      // Animação do favicon
+      const frames = [
+        "tedi dançante.png",
+        "tedi dançante2.png",
+        "tedi dançante3.png",
+        "tedi dançante4.png"
+      ];
 
-    let i = 0;
-    const favicon = document.getElementById("favicon");
+      let frameIndex = 0;
+      const favicon = document.getElementById("favicon");
 
-    // Troca o favicon a cada 150ms
-    setInterval(() => {
-      i = (i + 1) % frames.length;
-      favicon.href = frames[i] + "?v=" + Date.now(); // evita cache
-    }, 150);
-  </script> <!-- Esse é o fechamento do seu script da animação que aparece na imagem -->
-    <script src="https://auth0.com"></script>
-  <script src="main.js"></script>
-
-    // Troca o favicon a cada 150ms (ajuste a velocidade se quiser)
-    setInterval(() => {
-      i = (i + 1) % frames.length;
-      favicon.href = frames[i] + "?v=" + Date.now(); // evita cache
-    }, 150);
-    
-    fetch("https://login-e-cadastro.onrender.com/api/status", {
-      credentials: "include"
-    })
-    .then(response => response.json())
-    .then(data => {
-      if(data.logged_in) {
-        const navUl = document.querySelector("nav ul");
-        if(navUl) {
-          // Remove os botões Login e Cadastrar
-          const loginLi = [...navUl.children].find(li => li.querySelector("#login-btn"));
-          const cadastrarLi = [...navUl.children].find(li => li.querySelector("#register-btn"));
-          if(loginLi) navUl.removeChild(loginLi);
-          if(cadastrarLi) navUl.removeChild(cadastrarLi);
-
-          // Cria o círculo com as duas primeiras letras
-          const letras = data.username.slice(0,2).toUpperCase();
-
-          const perfilDiv = document.createElement("div");
-          perfilDiv.textContent = letras;
-          perfilDiv.title = "Perfil de " + data.username;
-          perfilDiv.style.width = "40px";
-          perfilDiv.style.height = "40px";
-          perfilDiv.style.borderRadius = "50%";
-          perfilDiv.style.backgroundColor = "#64ffda";
-          perfilDiv.style.color = "#0a192f";
-          perfilDiv.style.fontWeight = "bold";
-          perfilDiv.style.fontSize = "20px";
-          perfilDiv.style.display = "flex";
-          perfilDiv.style.alignItems = "center";
-          perfilDiv.style.justifyContent = "center";
-          perfilDiv.style.cursor = "pointer";
-          perfilDiv.style.userSelect = "none";
-          perfilDiv.style.marginLeft = "10px";
-
-          navUl.appendChild(perfilDiv);
-
-          // Tempo de inatividade em milissegundos (15 minutos)
-    const INATIVIDADE = 15 * 60 * 1000; // 15 minutos = 900000ms
-    let timer;
-
-    // Função que redireciona para a tela de espera
-    function irParaTelaDeEspera() {
-        window.location.href = "/tela-de-espera/index.html";
-    }
-
-    // Reseta o timer sempre que houver atividade
-    function resetarTimer() {
-        clearTimeout(timer);
-        timer = setTimeout(irParaTelaDeEspera, INATIVIDADE);
-    }
-
-    // Detecta qualquer movimento do mouse ou teclado
-    document.addEventListener("mousemove", resetarTimer);
-    document.addEventListener("keydown", resetarTimer);
-
-    // Inicializa o timer quando a página carrega
-    window.addEventListener("load", resetarTimer);
-        }
+      if (favicon && frames.length > 0) {
+        setInterval(() => {
+          frameIndex = (frameIndex + 1) % frames.length;
+          favicon.href = frames[frameIndex] + "?v=" + Date.now();
+        }, 150);
       }
-    })
-    .catch(err => {
-      console.log("Erro ao checar login:", err);
-    });
+    </script>
 
-    <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "fe2a2567515746aebf413361b980e7cb"}'></script><!-- End Cloudflare Web Analytics -->
-  </script>
+    <script src="https://auth0.com"></script>
+    <script src="main.js"></script>
+
+    <script>
+      // Verifica se o usuário está conectado
+      fetch("https://login-e-cadastro.onrender.com/api/status", {
+        credentials: "include"
+      })
+      .then(response => {
+        if (!response.ok) {
+          throw new Error("Falha ao consultar o status de login.");
+        }
+        return response.json();
+      })
+      .then(data => {
+        if (data.logged_in) {
+          const navUl = document.querySelector("nav ul");
+
+          if (navUl) {
+            // Remove eventuais botões de login/cadastro da navegação
+            const loginLi = [...navUl.children].find(li =>
+              li.querySelector("#login-btn")
+            );
+            const cadastrarLi = [...navUl.children].find(li =>
+              li.querySelector("#register-btn")
+            );
+
+            if (loginLi) loginLi.remove();
+            if (cadastrarLi) cadastrarLi.remove();
+
+            // Cria o indicador de perfil
+            const username = data.username || "Usuário";
+            const letras = username.slice(0, 2).toUpperCase();
+
+            const perfilDiv = document.createElement("div");
+            perfilDiv.textContent = letras;
+            perfilDiv.title = "Perfil de " + username;
+            perfilDiv.style.width = "40px";
+            perfilDiv.style.height = "40px";
+            perfilDiv.style.borderRadius = "50%";
+            perfilDiv.style.backgroundColor = "#64ffda";
+            perfilDiv.style.color = "#0a192f";
+            perfilDiv.style.fontWeight = "bold";
+            perfilDiv.style.fontSize = "20px";
+            perfilDiv.style.display = "flex";
+            perfilDiv.style.alignItems = "center";
+            perfilDiv.style.justifyContent = "center";
+            perfilDiv.style.cursor = "pointer";
+            perfilDiv.style.userSelect = "none";
+            perfilDiv.style.marginLeft = "10px";
+
+            navUl.appendChild(perfilDiv);
+          }
+
+          // Encerra a sessão visual após 15 minutos sem atividade
+          const INATIVIDADE = 15 * 60 * 1000;
+          let timer;
+
+          function irParaTelaDeEspera() {
+            window.location.href = "/tela-de-espera/index.html";
+          }
+
+          function resetarTimer() {
+            clearTimeout(timer);
+            timer = setTimeout(irParaTelaDeEspera, INATIVIDADE);
+          }
+
+          document.addEventListener("mousemove", resetarTimer);
+          document.addEventListener("keydown", resetarTimer);
+          document.addEventListener("touchstart", resetarTimer, { passive: true });
+
+          // Inicia o contador assim que o status de login é confirmado
+          resetarTimer();
+        }
+      })
+      .catch(err => {
+        console.log("Erro ao checar login:", err);
+      });
+    </script>
+
+    <!-- Cloudflare Web Analytics -->
+    <script defer
+      src="https://static.cloudflareinsights.com/beacon.min.js"
+      data-cf-beacon='{"token":"fe2a2567515746aebf413361b980e7cb"}'>
+    </script>
+    <!-- Fim do Cloudflare Web Analytics -->
+
 </body>
 </html>
