@@ -53,4 +53,3 @@ rm -f "$APP_FILE"
 echo ""
 echo "TediOS Update was successfully removed."
 echo "Your TediOS installation remains unchanged."
-```
