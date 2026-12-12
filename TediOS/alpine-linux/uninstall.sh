@@ -1,6 +1,7 @@
 #!/bin/sh
 
 # TediOS Update - Uninstaller
+# Tedi Company
 # Version: 1.0
 
 set -e
@@ -14,42 +15,66 @@ echo "       TEDIOS UPDATE"
 echo "          UNINSTALL"
 echo "================================"
 
-# Check root permissions
+# Verificar permissões de root
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Run this script as root:"
-    echo "doas sh uninstall.sh"
+    echo ""
+    echo "[ERRO] Este script precisa ser executado como root."
+    echo "Execute-o novamente após entrar como root."
     exit 1
 fi
 
 echo ""
-echo "This will remove TediOS Update."
-echo "Your TediOS system and personal files will remain untouched."
+echo "Esta operação removerá o TediOS Update."
+echo ""
+echo "O sistema TediOS e seus arquivos pessoais"
+echo "permanecerão intactos."
 echo ""
 
-printf "Continue? [y/N] "
-read answer
+printf "Deseja continuar? [y/N] "
+read -r answer
 
 case "$answer" in
     y|Y|yes|YES)
         ;;
     *)
-        echo "Uninstallation cancelled."
+        echo ""
+        echo "Desinstalação cancelada."
         exit 0
         ;;
 esac
 
 echo ""
-echo "Removing TediOS Update..."
+echo "Removendo TediOS Update..."
 
-# Remove application files
-rm -rf "$INSTALL_DIR"
+# Remover arquivos do aplicativo
+if [ -d "$INSTALL_DIR" ]; then
+    rm -rf "$INSTALL_DIR"
+    echo "[OK] Arquivos do aplicativo removidos."
+else
+    echo "[AVISO] Diretório do aplicativo não encontrado."
+fi
 
-# Remove launcher
-rm -f "$LAUNCHER"
+# Remover comando de inicialização
+if [ -f "$LAUNCHER" ]; then
+    rm -f "$LAUNCHER"
+    echo "[OK] Comando removido."
+else
+    echo "[AVISO] Comando não encontrado."
+fi
 
-# Remove desktop entry
-rm -f "$APP_FILE"
+# Remover atalho gráfico
+if [ -f "$APP_FILE" ]; then
+    rm -f "$APP_FILE"
+    echo "[OK] Atalho gráfico removido."
+else
+    echo "[AVISO] Atalho gráfico não encontrado."
+fi
 
 echo ""
-echo "TediOS Update was successfully removed."
-echo "Your TediOS installation remains unchanged."
+echo "================================"
+echo "  TEDIOS UPDATE REMOVIDO!"
+echo "================================"
+echo ""
+echo "A instalação do TediOS permanece intacta."
+echo "Seus arquivos pessoais não foram alterados."
+echo ""
