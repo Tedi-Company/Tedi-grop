@@ -1,0 +1,12 @@
+{
+    "name": "TediOS",
+    "latest": "1.2.0",
+    "versions": [
+        {
+            "version": "1.0.0",
+            "type": "initial",
+            "update": "versions-TEDIOS/1.0.0/update.sh",
+            "uninstall": "versions-TEDIOS/1.0.0/uninstall.sh"
+        },
+    ]
+}
