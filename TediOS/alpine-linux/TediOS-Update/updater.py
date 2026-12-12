@@ -1,3 +1,4 @@
+```python
 #!/usr/bin/env python3
 
 # TediOS Update
@@ -41,6 +42,11 @@ TEMP_DIR = Path("/tmp/tedios-update")
 
 APP_DIR = Path("/opt/tedios-update")
 
+MAX_JSON_SIZE = 1024 * 1024
+MAX_SCRIPT_SIZE = 5 * 1024 * 1024
+
+VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+")
+
 
 class UpdateManager:
 
@@ -59,19 +65,31 @@ class UpdateManager:
             with open(path, "r", encoding="utf-8") as file:
                 return json.load(file)
 
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return None
 
     def write_json(self, path, data):
 
         path = Path(path)
+        temporary = None
 
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
 
-            temporary = path.with_name(path.name + ".tmp")
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=path.name + ".",
+                suffix=".tmp",
+                dir=path.parent
+            )
 
-            with open(temporary, "w", encoding="utf-8") as file:
+            temporary = Path(temporary_path)
+
+            with os.fdopen(
+                descriptor,
+                "w",
+                encoding="utf-8"
+            ) as file:
+
                 json.dump(
                     data,
                     file,
@@ -79,6 +97,7 @@ class UpdateManager:
                     ensure_ascii=False
                 )
 
+                file.write("\n")
                 file.flush()
                 os.fsync(file.fileno())
 
@@ -86,9 +105,18 @@ class UpdateManager:
 
             return True
 
-        except OSError as error:
+        except (OSError, TypeError, ValueError) as error:
+
             self.errors.append(str(error))
             return False
+
+        finally:
+
+            if temporary and temporary.exists():
+                try:
+                    temporary.unlink()
+                except OSError:
+                    pass
 
     # --------------------------------------------------
     # VERSION HELPERS
@@ -99,7 +127,7 @@ class UpdateManager:
         if not isinstance(version, str):
             raise ValueError("Versão inválida.")
 
-        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        if not VERSION_PATTERN.fullmatch(version):
             raise ValueError(
                 f"Formato de versão inválido: {version}"
             )
@@ -132,16 +160,35 @@ class UpdateManager:
             isinstance(data, dict)
             and isinstance(data.get("versions"), list)
         ):
-            return data
+
+            versions = data["versions"]
+            seen = set()
+
+            try:
+                for item in versions:
+
+                    if not isinstance(item, dict):
+                        raise ValueError()
+
+                    version = item.get("version")
+                    self.parse_version(version)
+
+                    if version in seen:
+                        raise ValueError()
+
+                    seen.add(version)
+
+                return data
+
+            except (ValueError, TypeError):
+                pass
 
         current = self.get_installed_version()
 
         if current:
             return {
                 "versions": [
-                    {
-                        "version": current
-                    }
+                    {"version": current}
                 ]
             }
 
@@ -154,6 +201,7 @@ class UpdateManager:
         history = self.get_installed_history()
 
         if not history["versions"]:
+
             current = self.get_installed_version()
 
             if current:
@@ -170,7 +218,7 @@ class UpdateManager:
     # DOWNLOAD
     # --------------------------------------------------
 
-    def download_json(self, url):
+    def download_content(self, url, maximum_size, timeout):
 
         request = urllib.request.Request(
             url,
@@ -181,33 +229,64 @@ class UpdateManager:
 
         with urllib.request.urlopen(
             request,
-            timeout=30
+            timeout=timeout
         ) as response:
 
-            return json.loads(
-                response.read().decode("utf-8")
+            content = response.read(maximum_size + 1)
+
+        if len(content) > maximum_size:
+            raise ValueError(
+                "O arquivo baixado excede o tamanho permitido."
             )
+
+        return content
+
+    def download_json(self, url):
+
+        content = self.download_content(
+            url,
+            MAX_JSON_SIZE,
+            30
+        )
+
+        return json.loads(
+            content.decode("utf-8")
+        )
 
     def download_file(self, url, destination):
 
-        request = urllib.request.Request(
+        content = self.download_content(
             url,
-            headers={
-                "User-Agent": "TediOS-Update/3.0"
-            }
+            MAX_SCRIPT_SIZE,
+            60
         )
-
-        with urllib.request.urlopen(
-            request,
-            timeout=60
-        ) as response:
-
-            content = response.read()
 
         with open(destination, "wb") as file:
             file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
 
         return hashlib.sha256(content).hexdigest()
+
+    # --------------------------------------------------
+    # CHECKSUM VALIDATION
+    # --------------------------------------------------
+
+    def validate_checksum(self, checksum):
+
+        if checksum is None:
+            return
+
+        if (
+            not isinstance(checksum, str)
+            or not re.fullmatch(
+                r"[a-fA-F0-9]{64}",
+                checksum
+            )
+        ):
+            raise ValueError(
+                "Checksum SHA-256 inválido no catálogo."
+            )
 
     # --------------------------------------------------
     # VERSION CATALOG
@@ -216,6 +295,7 @@ class UpdateManager:
     def load_catalog(self):
 
         try:
+
             catalog = self.download_json(VERSIONS_URL)
 
             if not isinstance(catalog, dict):
@@ -223,14 +303,9 @@ class UpdateManager:
 
             versions = catalog.get("versions")
 
-            if not isinstance(versions, list):
+            if not isinstance(versions, list) or not versions:
                 raise ValueError(
-                    "O catálogo não contém versões."
-                )
-
-            if not versions:
-                raise ValueError(
-                    "O catálogo está vazio."
+                    "O catálogo não contém versões válidas."
                 )
 
             seen = set()
@@ -238,7 +313,9 @@ class UpdateManager:
             for item in versions:
 
                 if not isinstance(item, dict):
-                    raise ValueError("Entrada de versão inválida.")
+                    raise ValueError(
+                        "Entrada de versão inválida."
+                    )
 
                 version = item.get("version")
                 version_tuple = self.parse_version(version)
@@ -259,12 +336,24 @@ class UpdateManager:
                             "A versão inicial deve ser 1.0.0."
                         )
 
+                    if "update" in item:
+                        raise ValueError(
+                            "A versão inicial não deve possuir update.sh."
+                        )
+
                 elif version_type == "update":
 
                     if not isinstance(item.get("update"), str):
                         raise ValueError(
                             f"update.sh ausente: {version}"
                         )
+
+                    self.validate_checksum(
+                        item.get(
+                            "update_sha256",
+                            item.get("sha256")
+                        )
+                    )
 
                 else:
                     raise ValueError(
@@ -275,6 +364,30 @@ class UpdateManager:
                     raise ValueError(
                         f"uninstall.sh ausente: {version}"
                     )
+
+                self.validate_checksum(
+                    item.get("uninstall_sha256")
+                )
+
+                expected_uninstall = (
+                    f"versions-TEDIOS/{version}/uninstall.sh"
+                )
+
+                if item["uninstall"] != expected_uninstall:
+                    raise ValueError(
+                        f"Caminho de desinstalação inválido: {version}"
+                    )
+
+                if version_type == "update":
+
+                    expected_update = (
+                        f"versions-TEDIOS/{version}/update.sh"
+                    )
+
+                    if item["update"] != expected_update:
+                        raise ValueError(
+                            f"Caminho de atualização inválido: {version}"
+                        )
 
             versions.sort(
                 key=lambda item: self.parse_version(
@@ -304,6 +417,8 @@ class UpdateManager:
                     "O campo latest não corresponde à última versão."
                 )
 
+            self.parse_version(latest)
+
             catalog["versions"] = versions
             self.catalog = catalog
 
@@ -313,8 +428,10 @@ class UpdateManager:
             urllib.error.URLError,
             urllib.error.HTTPError,
             TimeoutError,
+            OSError,
             ValueError,
-            json.JSONDecodeError
+            json.JSONDecodeError,
+            UnicodeDecodeError
         ) as error:
 
             self.errors.append(
@@ -330,6 +447,7 @@ class UpdateManager:
     def check_alpine(self):
 
         try:
+
             result = subprocess.run(
                 ["apk", "list", "--upgradable"],
                 capture_output=True,
@@ -338,9 +456,11 @@ class UpdateManager:
             )
 
             if result.returncode != 0:
+
                 self.errors.append(
                     "Não foi possível verificar o Alpine Linux."
                 )
+
                 return []
 
             self.alpine_updates = [
@@ -370,9 +490,11 @@ class UpdateManager:
         installed = self.get_installed_version()
 
         if not installed:
+
             self.errors.append(
                 "Não foi possível identificar a versão instalada."
             )
+
             return None
 
         versions = catalog["versions"]
@@ -401,8 +523,9 @@ class UpdateManager:
             "alpine": alpine,
             "tedios": tedios,
             "errors": self.errors,
-            "has_updates": bool(alpine) or bool(
-                tedios and tedios["has_update"]
+            "has_updates": (
+                bool(alpine)
+                or bool(tedios and tedios["has_update"])
             )
         }
 
@@ -412,20 +535,48 @@ class UpdateManager:
 
     def run_as_root(self, action, version=None):
 
+        if action not in ("--install", "--uninstall"):
+
+            return {
+                "success": False,
+                "errors": "Ação administrativa inválida."
+            }
+
+        try:
+            self.parse_version(version)
+
+        except ValueError as error:
+
+            return {
+                "success": False,
+                "errors": str(error)
+            }
+
         if os.geteuid() == 0:
             return self._execute_action(action, version)
 
+        pkexec = "/usr/bin/pkexec"
+
+        if not Path(pkexec).is_file():
+
+            return {
+                "success": False,
+                "errors": (
+                    "pkexec não está instalado. "
+                    "Não foi possível solicitar autorização administrativa."
+                )
+            }
+
         command = [
-            "pkexec",
+            pkexec,
             sys.executable,
             os.path.abspath(__file__),
-            action
+            action,
+            version
         ]
 
-        if version:
-            command.append(version)
-
         try:
+
             result = subprocess.run(
                 command,
                 capture_output=True,
@@ -435,25 +586,46 @@ class UpdateManager:
 
             try:
                 data = json.loads(result.stdout)
-            except json.JSONDecodeError:
+
+            except (json.JSONDecodeError, TypeError):
+
                 data = {
                     "success": False,
                     "output": result.stdout,
-                    "errors": result.stderr or (
-                        "Resposta inválida do processo administrativo."
+                    "errors": (
+                        result.stderr.strip()
+                        or "Resposta inválida do processo administrativo."
                     )
+                }
+
+            if not isinstance(data, dict):
+                data = {
+                    "success": False,
+                    "errors": "Resposta administrativa inválida."
                 }
 
             if result.returncode != 0:
                 data["success"] = False
 
+                if not data.get("errors"):
+                    data["errors"] = (
+                        result.stderr.strip()
+                        or "A operação administrativa foi cancelada ou falhou."
+                    )
+
             return data
 
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired:
 
             return {
                 "success": False,
-                "output": "",
+                "errors": "A operação excedeu o tempo limite."
+            }
+
+        except OSError as error:
+
+            return {
+                "success": False,
                 "errors": str(error)
             }
 
@@ -461,43 +633,50 @@ class UpdateManager:
     # SCRIPT VALIDATION
     # --------------------------------------------------
 
-    def get_script_url(self, relative_path):
+    def get_script_url(self, relative_path, version, filename):
+
+        self.parse_version(version)
 
         if not isinstance(relative_path, str):
             raise ValueError("Caminho de script inválido.")
 
-        if "\\" in relative_path:
-            raise ValueError("Caminho inválido.")
+        expected_path = (
+            f"versions-TEDIOS/{version}/{filename}"
+        )
 
-        if relative_path.startswith("/"):
-            raise ValueError("Caminho absoluto não permitido.")
-
-        parts = relative_path.split("/")
-
-        if (
-            len(parts) != 3
-            or parts[0] != "versions-TEDIOS"
-            or any(part in ("", ".", "..") for part in parts)
-            or not parts[-1].endswith(".sh")
-        ):
+        if relative_path != expected_path:
             raise ValueError(
-                "Caminho fora da pasta de versões."
+                "O caminho do script não corresponde à versão."
             )
 
-        return f"{RAW_URL}/{relative_path}"
+        return f"{RAW_URL}/{expected_path}"
 
     # --------------------------------------------------
     # EXECUTE VERSION SCRIPT
     # --------------------------------------------------
 
-    def execute_version_script(self, relative_path, checksum=None):
-
-        TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    def execute_version_script(
+        self,
+        relative_path,
+        version,
+        filename,
+        checksum=None
+    ):
 
         script_path = None
 
         try:
-            url = self.get_script_url(relative_path)
+
+            TEMP_DIR.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            url = self.get_script_url(
+                relative_path,
+                version,
+                filename
+            )
 
             descriptor, temporary_path = tempfile.mkstemp(
                 suffix=".sh",
@@ -513,12 +692,12 @@ class UpdateManager:
                 script_path
             )
 
-            if checksum:
-                if (
-                    not isinstance(checksum, str)
-                    or not re.fullmatch(r"[a-fA-F0-9]{64}", checksum)
-                    or downloaded_hash.lower() != checksum.lower()
-                ):
+            if checksum is not None:
+
+                self.validate_checksum(checksum)
+
+                if downloaded_hash.lower() != checksum.lower():
+
                     raise ValueError(
                         "A verificação SHA-256 falhou."
                     )
@@ -541,7 +720,8 @@ class UpdateManager:
             urllib.error.URLError,
             urllib.error.HTTPError,
             ValueError,
-            subprocess.TimeoutExpired
+            subprocess.TimeoutExpired,
+            UnicodeDecodeError
         ) as error:
 
             return {
@@ -553,7 +733,11 @@ class UpdateManager:
         finally:
 
             if script_path and script_path.exists():
-                script_path.unlink()
+
+                try:
+                    script_path.unlink()
+                except OSError:
+                    pass
 
     # --------------------------------------------------
     # INSTALL VERSION
@@ -570,9 +754,20 @@ class UpdateManager:
 
         self.errors = []
 
+        try:
+            self.parse_version(version)
+
+        except ValueError as error:
+
+            return {
+                "success": False,
+                "errors": str(error)
+            }
+
         catalog = self.load_catalog()
 
         if not catalog:
+
             return {
                 "success": False,
                 "errors": "Não foi possível carregar o catálogo."
@@ -581,6 +776,7 @@ class UpdateManager:
         installed = self.get_installed_version()
 
         if not installed:
+
             return {
                 "success": False,
                 "errors": "Versão instalada não encontrada."
@@ -589,26 +785,50 @@ class UpdateManager:
         history = self.initialize_history()
 
         if history is None:
+
             return {
                 "success": False,
                 "errors": "Não foi possível inicializar o histórico."
             }
 
+        installed_versions = history["versions"]
+
+        if not installed_versions:
+
+            return {
+                "success": False,
+                "errors": "Histórico de versões vazio."
+            }
+
+        if installed_versions[-1]["version"] != installed:
+
+            return {
+                "success": False,
+                "errors": (
+                    "O histórico não corresponde à versão instalada. "
+                    "Verifique o registro antes de atualizar."
+                )
+            }
+
         versions = catalog["versions"]
 
         try:
+
             current_index = next(
-                index for index, item in enumerate(versions)
+                index
+                for index, item in enumerate(versions)
                 if item["version"] == installed
             )
 
         except StopIteration:
+
             return {
                 "success": False,
                 "errors": "A versão instalada não está no catálogo."
             }
 
         if current_index + 1 >= len(versions):
+
             return {
                 "success": False,
                 "errors": "Não existem versões posteriores."
@@ -617,20 +837,33 @@ class UpdateManager:
         target = versions[current_index + 1]
 
         if target["version"] != version:
+
             return {
                 "success": False,
-                "errors": "A atualização deve seguir a ordem das versões."
+                "errors": (
+                    "A atualização deve seguir a ordem das versões."
+                )
             }
 
         if target["type"] != "update":
+
             return {
                 "success": False,
-                "errors": "A versão selecionada não é uma atualização."
+                "errors": (
+                    "A versão selecionada não é uma atualização."
+                )
             }
+
+        checksum = target.get(
+            "update_sha256",
+            target.get("sha256")
+        )
 
         result = self.execute_version_script(
             target["update"],
-            target.get("sha256")
+            version,
+            "update.sh",
+            checksum
         )
 
         if not result["success"]:
@@ -643,8 +876,10 @@ class UpdateManager:
         }
 
         if not self.write_json(VERSION_FILE, version_data):
+
             return {
                 "success": False,
+                "output": result.get("output", ""),
                 "errors": (
                     "O script terminou, mas não foi possível "
                     "registrar a nova versão. Verifique o sistema."
@@ -656,17 +891,22 @@ class UpdateManager:
         })
 
         if not self.write_json(HISTORY_FILE, history):
+
             return {
                 "success": False,
+                "output": result.get("output", ""),
                 "errors": (
                     "A versão foi instalada, mas não foi possível "
-                    "salvar o histórico."
+                    "salvar o histórico. Verifique o sistema."
                 )
             }
 
         return {
             "success": True,
-            "output": f"TediOS atualizado para {version}."
+            "output": (
+                f"TediOS atualizado para {version}.\n"
+                f"{result.get('output', '')}"
+            )
         }
 
     # --------------------------------------------------
@@ -684,9 +924,20 @@ class UpdateManager:
 
         self.errors = []
 
+        try:
+            self.parse_version(version)
+
+        except ValueError as error:
+
+            return {
+                "success": False,
+                "errors": str(error)
+            }
+
         catalog = self.load_catalog()
 
         if not catalog:
+
             return {
                 "success": False,
                 "errors": "Não foi possível carregar o catálogo."
@@ -695,6 +946,7 @@ class UpdateManager:
         history = self.initialize_history()
 
         if history is None:
+
             return {
                 "success": False,
                 "errors": "Não foi possível carregar o histórico."
@@ -703,6 +955,7 @@ class UpdateManager:
         installed_versions = history["versions"]
 
         if not installed_versions:
+
             return {
                 "success": False,
                 "errors": "Não existem versões instaladas."
@@ -711,6 +964,7 @@ class UpdateManager:
         latest = installed_versions[-1]["version"]
 
         if version != latest:
+
             return {
                 "success": False,
                 "errors": (
@@ -727,6 +981,7 @@ class UpdateManager:
         )
 
         if not entry:
+
             return {
                 "success": False,
                 "errors": "Versão não encontrada no catálogo."
@@ -734,6 +989,8 @@ class UpdateManager:
 
         result = self.execute_version_script(
             entry["uninstall"],
+            version,
+            "uninstall.sh",
             entry.get("uninstall_sha256")
         )
 
@@ -753,8 +1010,10 @@ class UpdateManager:
             }
 
             if not self.write_json(VERSION_FILE, version_data):
+
                 return {
                     "success": False,
+                    "output": result.get("output", ""),
                     "errors": (
                         "A desinstalação ocorreu, mas não foi possível "
                         "restaurar o registro da versão anterior."
@@ -767,16 +1026,20 @@ class UpdateManager:
                 VERSION_FILE.unlink(missing_ok=True)
 
             except OSError as error:
+
                 return {
                     "success": False,
+                    "output": result.get("output", ""),
                     "errors": str(error)
                 }
 
         history["versions"] = remaining
 
         if not self.write_json(HISTORY_FILE, history):
+
             return {
                 "success": False,
+                "output": result.get("output", ""),
                 "errors": (
                     "A desinstalação ocorreu, mas não foi possível "
                     "atualizar o histórico."
@@ -785,7 +1048,10 @@ class UpdateManager:
 
         return {
             "success": True,
-            "output": f"Versão {version} desinstalada."
+            "output": (
+                f"Versão {version} desinstalada.\n"
+                f"{result.get('output', '')}"
+            )
         }
 
     # --------------------------------------------------
@@ -795,9 +1061,22 @@ class UpdateManager:
     def _execute_action(self, action, version):
 
         if os.geteuid() != 0:
+
             return {
                 "success": False,
-                "errors": "Esta operação exige permissões administrativas."
+                "errors": (
+                    "Esta operação exige permissões administrativas."
+                )
+            }
+
+        try:
+            self.parse_version(version)
+
+        except ValueError as error:
+
+            return {
+                "success": False,
+                "errors": str(error)
             }
 
         if action == "--install":
@@ -822,18 +1101,23 @@ class UpdateManager:
 
         return {
             "total_alpine": len(result["alpine"]),
+
             "installed_version": (
                 tedios["installed"] if tedios else None
             ),
+
             "latest_version": (
                 tedios["latest"] if tedios else None
             ),
+
             "available_versions": (
                 tedios["available"] if tedios else []
             ),
+
             "tedios_available": bool(
                 tedios and tedios["has_update"]
             ),
+
             "alpine_packages": result["alpine"],
             "errors": result["errors"],
             "has_updates": result["has_updates"]
@@ -854,13 +1138,18 @@ if __name__ == "__main__":
     ):
 
         if len(sys.argv) != 3:
+
             print(json.dumps({
                 "success": False,
                 "errors": "É necessário informar uma versão."
-            }))
+            }, ensure_ascii=False))
+
             sys.exit(1)
 
-        result = manager._execute_action(
+        # Solicita autorização administrativa quando necessário.
+        # Quando executado pelo pkexec, o processo já será root.
+
+        result = manager.run_as_root(
             sys.argv[1],
             sys.argv[2]
         )
@@ -871,7 +1160,7 @@ if __name__ == "__main__":
             ensure_ascii=False
         ))
 
-        sys.exit(0 if result["success"] else 1)
+        sys.exit(0 if result.get("success") else 1)
 
     print("TediOS Update - Version Manager")
     print("--------------------------------")
@@ -881,4 +1170,4 @@ if __name__ == "__main__":
         indent=4,
         ensure_ascii=False
     ))
-    
+```
