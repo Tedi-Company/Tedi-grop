@@ -96,4 +96,3 @@ case "$1" in
         echo "  updater.sh --check"
         ;;
 esac
-```
