@@ -1,4 +1,3 @@
-```sh
 #!/bin/sh
 
 # TediOS Update - Uninstaller
