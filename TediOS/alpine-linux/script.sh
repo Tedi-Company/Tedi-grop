@@ -2,32 +2,26 @@
 
 # TediOS - Alpine Linux Installer
 # Tedi Company
-# Version: 1.1
-#
-# Instala:
-# - XFCE4
-# - NetworkManager e interface gráfica
-# - Firmwares e suporte USB
-# - Suporte a dispositivos Logitech
-# - Firefox
-# - Áudio e periféricos
-# - ONLYOFFICE via Flatpak, quando compatível
-# - TediOS Update (Python + GTK 3)
-#
-# Execute como root:
-# sh script.sh
+# TediOS Version: 1.0.0
+# Installer Version: 1.1
 
-set -u
+set -eu
 
-VERSION="1.1"
+TEDIOS_VERSION="1.0.0"
+INSTALLER_VERSION="1.1"
+
+VERSION_DIR="/etc/tedios"
+UPDATE_DIR="/var/lib/tedios-update"
+
+VERSION_FILE="$VERSION_DIR/version.json"
+HISTORY_FILE="$UPDATE_DIR/installed_versions.json"
+PACKAGE_MANIFEST="$UPDATE_DIR/preexisting-packages.txt"
 
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
 RESET='\033[0m'
-
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 info() {
     printf "${BLUE}[TediOS]${RESET} %s\n" "$1"
@@ -59,7 +53,7 @@ optional_package() {
 }
 
 # --------------------------------------------------
-# 1. VERIFICAÇÕES INICIAIS
+# 1. Verificações iniciais
 # --------------------------------------------------
 
 clear 2>/dev/null || true
@@ -70,7 +64,8 @@ printf "${GREEN}          TEDIOS INSTALLER          ${RESET}\n"
 printf "${GREEN}====================================${RESET}\n"
 printf "\n"
 
-info "Versão do instalador: $VERSION"
+info "TediOS: $TEDIOS_VERSION"
+info "Instalador: $INSTALLER_VERSION"
 
 if [ "$(id -u)" -ne 0 ]; then
     error "Execute este instalador como root."
@@ -84,14 +79,19 @@ if ! command -v apk >/dev/null 2>&1; then
     error "O gerenciador apk não foi encontrado."
 fi
 
+# Não permite sobrescrever uma instalação existente.
+if [ -f "$VERSION_FILE" ]; then
+    error "Já existe uma instalação TediOS registrada."
+fi
+
 # --------------------------------------------------
-# 2. DETECTAR ARQUITETURA
+# 2. Detectar arquitetura
 # --------------------------------------------------
 
 ARCH="$(apk --print-arch 2>/dev/null || uname -m)"
 KERNEL_ARCH="$(uname -m)"
 
-info "Arquitetura reconhecida pelo Alpine: $ARCH"
+info "Arquitetura Alpine: $ARCH"
 info "Arquitetura do kernel: $KERNEL_ARCH"
 info "Versão do Alpine: $(cat /etc/alpine-release)"
 
@@ -101,11 +101,69 @@ case "$ARCH" in
         ;;
     *)
         warning "Arquitetura não testada: $ARCH"
+        warning "O apk tentará utilizar os pacotes disponíveis."
         ;;
 esac
 
 # --------------------------------------------------
-# 3. HABILITAR COMMUNITY
+# 3. Criar diretórios e registrar estado anterior
+# --------------------------------------------------
+
+info "Preparando os registros da instalação..."
+
+mkdir -p "$VERSION_DIR" "$UPDATE_DIR"
+
+if [ -f /etc/apk/repositories ]; then
+    cp -p /etc/apk/repositories \
+        "$UPDATE_DIR/repositories.before"
+fi
+
+# Registra os pacotes que já existiam antes da instalação.
+# O desinstalador poderá usar esta lista para preservá-los.
+
+: > "$PACKAGE_MANIFEST"
+
+PACKAGES="
+networkmanager
+networkmanager-wifi
+networkmanager-openrc
+network-manager-applet
+linux-firmware
+wireless-regdb
+usbutils
+kmod
+dbus
+xorg-server
+xinit
+xf86-input-libinput
+xfce4
+xfce4-terminal
+elogind
+polkit-elogind
+gvfs
+thunar-volman
+dbus-x11
+firefox
+alsa-utils
+pavucontrol
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+libinput
+flatpak
+"
+
+for PACKAGE in $PACKAGES; do
+    if apk info -e "$PACKAGE" >/dev/null 2>&1; then
+        printf '%s\n' "$PACKAGE" >> "$PACKAGE_MANIFEST"
+    fi
+done
+
+success "Estado anterior dos pacotes registrado."
+
+# --------------------------------------------------
+# 4. Habilitar repositório community
 # --------------------------------------------------
 
 REPOSITORIES="/etc/apk/repositories"
@@ -135,22 +193,18 @@ fi
 success "Repositório community habilitado."
 
 # --------------------------------------------------
-# 4. ATUALIZAR ÍNDICES
+# 5. Atualizar índices dos repositórios
 # --------------------------------------------------
 
 info "Atualizando os índices dos repositórios..."
 
-apk update || error "Não foi possível atualizar os índices."
+apk update || error "Não foi possível atualizar os repositórios."
 
-# IMPORTANTE:
-# Não executar apk upgrade aqui.
-# Atualizações do sistema serão gerenciadas
-# pelo aplicativo TediOS Update, com autorização.
-
-success "Índices atualizados. Nenhum pacote do sistema foi atualizado."
+# Não executar apk upgrade automaticamente.
+# Atualizações do Alpine serão tratadas separadamente.
 
 # --------------------------------------------------
-# 5. REDE E FIRMWARE
+# 6. Instalar rede e firmware
 # --------------------------------------------------
 
 info "Instalando suporte de rede..."
@@ -170,7 +224,7 @@ apk add \
 success "Componentes principais de rede instalados."
 
 # --------------------------------------------------
-# 6. DISPOSITIVOS USB
+# 7. Detectar dispositivos USB
 # --------------------------------------------------
 
 info "Analisando dispositivos USB..."
@@ -181,10 +235,10 @@ else
     warning "lsusb não está disponível."
 fi
 
-info "Os drivers USB compatíveis serão carregados quando disponíveis."
+info "Os drivers USB compatíveis serão carregados pelo kernel quando disponíveis."
 
 # --------------------------------------------------
-# 7. SUPORTE LOGITECH
+# 8. Suporte a Logitech
 # --------------------------------------------------
 
 info "Verificando módulos HID da Logitech..."
@@ -199,7 +253,7 @@ fi
 success "Verificação dos módulos Logitech concluída."
 
 # --------------------------------------------------
-# 8. NETWORKMANAGER
+# 9. Configurar NetworkManager
 # --------------------------------------------------
 
 info "Configurando NetworkManager..."
@@ -217,7 +271,7 @@ rc-service networkmanager start \
 success "NetworkManager configurado."
 
 # --------------------------------------------------
-# 9. XFCE4
+# 10. Instalar XFCE
 # --------------------------------------------------
 
 info "Instalando componentes do XFCE..."
@@ -235,13 +289,13 @@ apk add \
     dbus-x11 \
     || error "Falha ao instalar os componentes essenciais do XFCE."
 
-success "XFCE4 instalado."
+success "Ambiente gráfico instalado."
 
 rc-update add elogind default || true
 rc-service elogind start || true
 
 # --------------------------------------------------
-# 10. FIREFOX
+# 11. Firefox
 # --------------------------------------------------
 
 info "Instalando Firefox..."
@@ -249,7 +303,7 @@ info "Instalando Firefox..."
 optional_package firefox
 
 # --------------------------------------------------
-# 11. ÁUDIO
+# 12. Áudio
 # --------------------------------------------------
 
 info "Instalando suporte de áudio..."
@@ -262,7 +316,7 @@ optional_package pipewire-alsa
 optional_package wireplumber
 
 # --------------------------------------------------
-# 12. PERIFÉRICOS
+# 13. Ferramentas de periféricos
 # --------------------------------------------------
 
 info "Instalando ferramentas adicionais..."
@@ -271,7 +325,7 @@ optional_package libinput
 optional_package xf86-input-libinput
 
 # --------------------------------------------------
-# 13. FLATPAK E ONLYOFFICE
+# 14. Flatpak e ONLYOFFICE
 # --------------------------------------------------
 
 info "Verificando suporte ao ONLYOFFICE..."
@@ -283,7 +337,8 @@ if [ "$ARCH" = "x86_64" ]; then
         info "Configurando Flathub..."
 
         flatpak remote-add --system --if-not-exists \
-            flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo \
             || warning "Não foi possível configurar Flathub."
 
         info "Tentando instalar ONLYOFFICE..."
@@ -293,94 +348,21 @@ if [ "$ARCH" = "x86_64" ]; then
             || warning "ONLYOFFICE não pôde ser instalado."
     fi
 else
-    warning "A instalação automática do ONLYOFFICE foi limitada a x86_64."
+    warning "A instalação automática do ONLYOFFICE está limitada a x86_64."
 fi
 
 # --------------------------------------------------
-# 14. TEDIOS UPDATE - DEPENDÊNCIAS
-# --------------------------------------------------
-
-info "Instalando dependências do TediOS Update..."
-
-apk add \
-    python3 \
-    py3-gobject3 \
-    gtk+3.0 \
-    curl \
-    || error "Não foi possível instalar as dependências do TediOS Update."
-
-success "Dependências do TediOS Update instaladas."
-
-# --------------------------------------------------
-# 15. VERIFICAR ARQUIVOS DO TEDIOS UPDATE
-# --------------------------------------------------
-
-UPDATE_SOURCE="$SCRIPT_DIR/TediOS-Update"
-
-if [ ! -f "$UPDATE_SOURCE/main.py" ]; then
-    error "TediOS-Update/main.py não encontrado."
-fi
-
-if [ ! -f "$UPDATE_SOURCE/updater.py" ]; then
-    error "TediOS-Update/updater.py não encontrado."
-fi
-
-if [ ! -f "$UPDATE_SOURCE/tedios-update.desktop" ]; then
-    error "TediOS-Update/tedios-update.desktop não encontrado."
-fi
-
-if [ ! -f "$SCRIPT_DIR/updater.sh" ]; then
-    error "updater.sh não encontrado."
-fi
-
-# --------------------------------------------------
-# 16. INSTALAR TEDIOS UPDATE
-# --------------------------------------------------
-
-info "Instalando TediOS Update..."
-
-INSTALL_DIR="/opt/tedios-update"
-
-mkdir -p "$INSTALL_DIR"
-mkdir -p /usr/local/bin
-mkdir -p /usr/share/applications
-
-cp "$UPDATE_SOURCE/main.py" "$INSTALL_DIR/main.py"
-cp "$UPDATE_SOURCE/updater.py" "$INSTALL_DIR/updater.py"
-cp "$SCRIPT_DIR/updater.sh" "$INSTALL_DIR/updater.sh"
-
-cp "$UPDATE_SOURCE/tedios-update.desktop" \
-    /usr/share/applications/tedios-update.desktop
-
-chmod 755 "$INSTALL_DIR/updater.sh"
-chmod 644 "$INSTALL_DIR/main.py"
-chmod 644 "$INSTALL_DIR/updater.py"
-chmod 644 /usr/share/applications/tedios-update.desktop
-
-# --------------------------------------------------
-# 17. CRIAR COMANDO DO APLICATIVO
-# --------------------------------------------------
-
-cat > /usr/local/bin/tedios-update <<'EOF'
-#!/bin/sh
-exec python3 /opt/tedios-update/main.py "$@"
-EOF
-
-chmod 755 /usr/local/bin/tedios-update
-
-success "TediOS Update instalado."
-
-# --------------------------------------------------
-# 18. ESCOLHER USUÁRIO
+# 15. Escolher usuário normal
 # --------------------------------------------------
 
 printf "\n"
 
 info "Escolha um usuário normal para iniciar o XFCE."
+info "O instalador não habilita login automático como root."
 
 while true; do
     printf "Nome do usuário: "
-    read TARGET_USER
+    read -r TARGET_USER
 
     if [ -z "$TARGET_USER" ]; then
         warning "Digite um nome de usuário."
@@ -395,25 +377,24 @@ while true; do
     USER_UID="$(id -u "$TARGET_USER")"
 
     if [ "$USER_UID" -lt 1000 ]; then
-        warning "Escolha um usuário com UID igual ou superior a 1000."
+        warning "Escolha um usuário normal com UID igual ou superior a 1000."
         continue
     fi
 
     break
 done
 
-USER_HOME="$(awk -F: -v user="$TARGET_USER" '$1 == user {print $6}' /etc/passwd)"
+USER_HOME="$(awk -F: -v user="$TARGET_USER" \
+    '$1 == user {print $6}' /etc/passwd)"
 
 if [ -z "$USER_HOME" ] || [ ! -d "$USER_HOME" ]; then
-    error "Não foi possível localizar a pasta pessoal."
+    error "Não foi possível localizar a pasta pessoal do usuário."
 fi
-
-USER_GROUP="$(id -gn "$TARGET_USER")"
 
 success "Usuário selecionado: $TARGET_USER"
 
 # --------------------------------------------------
-# 19. GRUPOS
+# 16. Grupos de permissões
 # --------------------------------------------------
 
 info "Configurando permissões de periféricos..."
@@ -427,26 +408,41 @@ done
 success "Verificação de grupos concluída."
 
 # --------------------------------------------------
-# 20. CONFIGURAR XFCE
+# 17. Configurar XFCE
 # --------------------------------------------------
 
 info "Configurando inicialização do XFCE..."
 
 XINITRC="$USER_HOME/.xinitrc"
+PROFILE="$USER_HOME/.profile"
+
+# Guardar configurações anteriores para a desinstalação.
+
+if [ -f "$XINITRC" ]; then
+    cp -p "$XINITRC" "$UPDATE_DIR/xinitrc.before"
+    printf '%s\n' "yes" > "$UPDATE_DIR/xinitrc.existed"
+else
+    printf '%s\n' "no" > "$UPDATE_DIR/xinitrc.existed"
+fi
+
+if [ -f "$PROFILE" ]; then
+    cp -p "$PROFILE" "$UPDATE_DIR/profile.before"
+    printf '%s\n' "yes" > "$UPDATE_DIR/profile.existed"
+else
+    printf '%s\n' "no" > "$UPDATE_DIR/profile.existed"
+fi
 
 cat > "$XINITRC" <<'EOF'
 #!/bin/sh
 exec dbus-run-session startxfce4
 EOF
 
-chown "$TARGET_USER":"$USER_GROUP" "$XINITRC"
+chown "$TARGET_USER":"$(id -gn "$TARGET_USER")" "$XINITRC"
 chmod 755 "$XINITRC"
 
 # --------------------------------------------------
-# 21. INICIALIZAÇÃO AUTOMÁTICA
+# 18. Inicialização automática no primeiro terminal
 # --------------------------------------------------
-
-PROFILE="$USER_HOME/.profile"
 
 if [ ! -f "$PROFILE" ]; then
     touch "$PROFILE"
@@ -456,6 +452,7 @@ if ! grep -q 'TEDIOS_AUTO_START_XFCE' "$PROFILE"; then
     cat >> "$PROFILE" <<'EOF'
 
 # TEDIOS_AUTO_START_XFCE
+# Inicia o XFCE ao entrar no primeiro terminal local.
 if [ -z "$DISPLAY" ] && [ -z "$SSH_CONNECTION" ] && \
    [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
     exec startx
@@ -463,41 +460,66 @@ fi
 EOF
 fi
 
-chown "$TARGET_USER":"$USER_GROUP" "$PROFILE"
+chown "$TARGET_USER":"$(id -gn "$TARGET_USER")" "$PROFILE"
 
-success "Inicialização automática do XFCE configurada."
+success "Inicialização do XFCE configurada."
+
+# Registrar usuário configurado.
+printf '%s\n' "$TARGET_USER" > "$UPDATE_DIR/desktop-user"
 
 # --------------------------------------------------
-# 22. FINALIZAÇÃO
+# 19. Registrar versão instalada
+# --------------------------------------------------
+
+info "Registrando TediOS $TEDIOS_VERSION..."
+
+cat > "$VERSION_FILE" <<EOF
+{
+    "name": "TediOS",
+    "version": "$TEDIOS_VERSION",
+    "channel": "stable"
+}
+EOF
+
+cat > "$HISTORY_FILE" <<EOF
+{
+    "versions": [
+        {
+            "version": "$TEDIOS_VERSION"
+        }
+    ]
+}
+EOF
+
+chmod 644 "$VERSION_FILE"
+chmod 644 "$HISTORY_FILE"
+
+success "Versão $TEDIOS_VERSION registrada."
+success "Histórico de versões criado."
+
+# --------------------------------------------------
+# 20. Finalização
 # --------------------------------------------------
 
 printf "\n"
 printf "${GREEN}====================================${RESET}\n"
-printf "${GREEN}       TEDIOS INSTALADA!            ${RESET}\n"
+printf "${GREEN}          TEDIOS INSTALADA!         ${RESET}\n"
 printf "${GREEN}====================================${RESET}\n"
 printf "\n"
 
 success "Instalação principal concluída."
 
 printf "\n"
-printf "Versão do instalador: %s\n" "$VERSION"
+printf "TediOS: %s\n" "$TEDIOS_VERSION"
 printf "Arquitetura: %s\n" "$ARCH"
 printf "Usuário: %s\n" "$TARGET_USER"
 printf "Ambiente gráfico: XFCE4\n"
 printf "Gerenciador de rede: NetworkManager\n"
-printf "Atualizações: TediOS Update\n"
-
-printf "\n"
-warning "O instalador não executou apk upgrade."
-warning "As atualizações do sistema deverão ser autorizadas pelo usuário."
-
-printf "\n"
-info "Para abrir o aplicativo, utilize:"
-printf "tedios-update\n"
 
 printf "\n"
 warning "Reinicie o computador para aplicar todas as configurações."
 
+printf "\n"
 printf "Comando para reiniciar:\n"
 printf "reboot\n"
 printf "\n"
