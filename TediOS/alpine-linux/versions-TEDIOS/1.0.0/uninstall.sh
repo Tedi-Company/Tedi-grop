@@ -2,23 +2,43 @@
 
 # TediOS 1.0.0 - Uninstaller
 # Tedi Company
+# Alpine Linux
 
 set -eu
 
 TEDIOS_VERSION="1.0.0"
-
 PROFILE_MARKER="# TEDIOS_AUTO_START_XFCE"
+
 UPDATE_DIR="/opt/tedios-update"
+VERSION_FILE="/etc/tedios/version.json"
+
+# --------------------------------------------------
+# 1. VERIFICAÇÕES
+# --------------------------------------------------
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Execute este script como root."
+    echo "[ERRO] Execute este script como root."
     exit 1
 fi
 
 if [ ! -f /etc/alpine-release ]; then
-    echo "Este desinstalador foi feito para Alpine Linux."
+    echo "[ERRO] Este desinstalador foi feito para Alpine Linux."
     exit 1
 fi
+
+if [ ! -f "$VERSION_FILE" ]; then
+    echo "[ERRO] Instalação do TediOS não encontrada."
+    exit 1
+fi
+
+if ! grep -q "\"version\"[[:space:]]*:[[:space:]]*\"$TEDIOS_VERSION\"" "$VERSION_FILE"; then
+    echo "[ERRO] A versão instalada não corresponde à $TEDIOS_VERSION."
+    exit 1
+fi
+
+# --------------------------------------------------
+# 2. CONFIRMAÇÃO
+# --------------------------------------------------
 
 echo "======================================"
 echo "       TediOS 1.0.0 - Uninstaller"
@@ -27,22 +47,25 @@ echo
 echo "Serão removidos:"
 echo "- XFCE4"
 echo "- Xorg e Xinit"
-echo "- NetworkManager"
+echo "- Componentes gráficos instalados pelo TediOS"
 echo "- Configurações de inicialização do TediOS"
 echo "- Aplicativo TediOS Update"
 echo
 echo "Serão mantidos:"
+echo "- NetworkManager e componentes de rede"
+echo "- DBus"
+echo "- Áudio, PipeWire, ALSA e WirePlumber"
+echo "- Firmwares e suporte USB"
+echo "- Firefox"
 echo "- Flatpak"
 echo "- ONLYOFFICE"
-echo "- Firefox"
-echo "- Ferramentas de áudio"
 echo "- Alpine Linux"
 echo
 
-printf "Deseja continuar? [y/N]: "
-read answer
+printf "Deseja continuar? [y/N] "
+read -r ANSWER
 
-case "$answer" in
+case "$ANSWER" in
     y|Y|yes|YES) ;;
     *)
         echo "Operação cancelada."
@@ -50,48 +73,70 @@ case "$answer" in
         ;;
 esac
 
+# --------------------------------------------------
+# 3. REMOVER CONFIGURAÇÕES DE INICIALIZAÇÃO
+# --------------------------------------------------
+
 echo
 echo "Removendo configurações do TediOS..."
 
-# Remove somente o bloco de inicialização identificado
-# pelo marcador do TediOS no perfil dos usuários.
-for profile in /home/*/.profile; do
-    [ -f "$profile" ] || continue
+for PROFILE in /home/*/.profile; do
+    [ -f "$PROFILE" ] || continue
 
-    tmp="${profile}.tedios-tmp"
+    TEMP_FILE="${PROFILE}.tedios-tmp"
 
     awk -v marker="$PROFILE_MARKER" '
-        index($0, marker) { skip=1; next }
-        skip && /^$/ { next }
-        skip && /TEDIOS_AUTO_START_XFCE/ { next }
-        skip { skip=0 }
-        { print }
-    ' "$profile" > "$tmp"
+        index($0, marker) {
+            skip=1
+            next
+        }
+        skip && /^$/ {
+            next
+        }
+        skip && /TEDIOS_AUTO_START_XFCE/ {
+            next
+        }
+        skip {
+            skip=0
+        }
+        {
+            print
+        }
+    ' "$PROFILE" > "$TEMP_FILE"
 
-    cat "$tmp" > "$profile"
-    rm -f "$tmp"
+    cat "$TEMP_FILE" > "$PROFILE"
+    rm -f "$TEMP_FILE"
 done
 
-# Remove .xinitrc somente quando contém a configuração
-# específica criada pelo instalador do TediOS.
-for xinitrc in /home/*/.xinitrc; do
-    [ -f "$xinitrc" ] || continue
+for XINITRC in /home/*/.xinitrc; do
+    [ -f "$XINITRC" ] || continue
 
-    if grep -q 'dbus-run-session startxfce4' "$xinitrc"; then
-        rm -f "$xinitrc"
+    if grep -q 'dbus-run-session startxfce4' "$XINITRC"; then
+        rm -f "$XINITRC"
     fi
 done
 
-# Para serviços instalados pelo TediOS.
-rc-update del networkmanager default 2>/dev/null || true
-rc-service networkmanager stop 2>/dev/null || true
+echo "[OK] Configurações removidas."
+
+# --------------------------------------------------
+# 4. DESABILITAR SOMENTE SERVIÇOS GRÁFICOS
+# --------------------------------------------------
 
 echo
-echo "Removendo componentes do ambiente gráfico..."
+echo "Desabilitando serviços gráficos..."
 
-# Não remover dependências automaticamente.
-# Isso evita apagar bibliotecas compartilhadas necessárias
-# a outros programas.
+rc-update del elogind default 2>/dev/null || true
+rc-service elogind stop 2>/dev/null || true
+
+# NetworkManager e DBus permanecem ativos.
+
+# --------------------------------------------------
+# 5. REMOVER COMPONENTES GRÁFICOS
+# --------------------------------------------------
+
+echo
+echo "Removendo XFCE4 e componentes gráficos..."
+
 apk del \
     xfce4 \
     xfce4-terminal \
@@ -102,10 +147,19 @@ apk del \
     xorg-server \
     xinit \
     xf86-input-libinput \
-    networkmanager \
-    networkmanager-cli \
-    networkmanager-tui \
+    elogind \
+    polkit-elogind \
+    gvfs \
+    thunar-volman \
+    dbus-x11 \
+    xorg-server-common \
     2>/dev/null || true
+
+echo "[OK] Remoção dos componentes gráficos concluída."
+
+# --------------------------------------------------
+# 6. REMOVER TEDIOS UPDATE
+# --------------------------------------------------
 
 echo
 echo "Removendo aplicativo TediOS Update..."
@@ -114,15 +168,37 @@ rm -rf "$UPDATE_DIR"
 rm -f /usr/local/bin/tedios-update
 rm -f /usr/share/applications/tedios-update.desktop
 
-# Remove o estado da versão inicial.
-rm -f /etc/tedios/version.json
+echo "[OK] TediOS Update removido."
+
+# --------------------------------------------------
+# 7. REMOVER REGISTRO DA VERSÃO
+# --------------------------------------------------
+
+echo
+echo "Removendo registro do TediOS..."
+
+rm -f "$VERSION_FILE"
+
+rmdir /etc/tedios 2>/dev/null || true
+
+# --------------------------------------------------
+# 8. FINALIZAÇÃO
+# --------------------------------------------------
 
 echo
 echo "======================================"
 echo " TediOS 1.0.0 desinstalado."
 echo "======================================"
 echo
-echo "Flatpak, ONLYOFFICE, Firefox e ferramentas"
-echo "de áudio foram preservados."
+echo "Foram preservados:"
+echo "- Rede e NetworkManager"
+echo "- DBus"
+echo "- Áudio"
+echo "- Firmwares"
+echo "- Firefox"
+echo "- Flatpak e ONLYOFFICE"
+echo
+echo "TediOS Update também foi removido."
 echo
 echo "Reinicie o sistema para concluir."
+echo
