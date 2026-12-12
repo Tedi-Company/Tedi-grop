@@ -1,10 +1,11 @@
-
+```html
 <!DOCTYPE html>
 <html lang="pt-BR" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#10131c">
+    <meta name="description" content="Instale o TediOS no Alpine Linux com XFCE4 e TediOS Update.">
     <title>TediOS | Alpine Linux</title>
 
     <style>
@@ -20,9 +21,7 @@
             --border: #30394c;
         }
 
-        * {
-            box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
 
         body {
             margin: 0;
@@ -49,14 +48,11 @@
             letter-spacing: 1px;
         }
 
-        .logo span {
+        .logo span, a, h1 span {
             color: var(--accent);
         }
 
-        a {
-            color: var(--accent);
-            text-decoration: none;
-        }
+        a { text-decoration: none; }
 
         .back {
             color: var(--muted);
@@ -87,10 +83,6 @@
         h1 {
             font-size: clamp(38px, 7vw, 65px);
             margin: 18px 0 10px;
-        }
-
-        h1 span {
-            color: var(--accent);
         }
 
         .hero p {
@@ -178,15 +170,24 @@
             transform: translateY(-1px);
         }
 
-        .warning {
+        .warning, .notice {
             margin-top: 25px;
             padding: 17px;
-            border: 1px solid #8b7845;
-            background: #8b78451c;
             border-radius: 12px;
-            color: #e8d9a8;
             font-size: 13px;
             line-height: 1.6;
+        }
+
+        .warning {
+            border: 1px solid #8b7845;
+            background: #8b78451c;
+            color: #e8d9a8;
+        }
+
+        .notice {
+            border: 1px solid var(--border);
+            background: var(--panel);
+            color: var(--muted);
         }
 
         footer {
@@ -198,26 +199,14 @@
         }
 
         @media (max-width: 560px) {
-            header {
-                padding: 18px 5%;
-            }
-
-            main {
-                margin: 40px auto;
-            }
-
-            .step {
-                padding: 18px;
-            }
-
+            header { padding: 18px 5%; }
+            main { margin: 40px auto; }
+            .step { padding: 18px; }
             .command {
                 align-items: stretch;
                 flex-direction: column;
             }
-
-            button {
-                width: 100%;
-            }
+            button { width: 100%; }
         }
     </style>
 </head>
@@ -233,13 +222,14 @@
             <span class="tag">TEDI COMPANY • ALPINE LINUX</span>
             <h1>Conheça o <span>TediOS</span></h1>
             <p>
-                Prepare seu Alpine Linux para utilizar o ambiente gráfico XFCE,
-                gerenciar suas conexões de rede e instalar os aplicativos
-                essenciais com o TediOS.
+                Prepare seu Alpine Linux para utilizar o ambiente gráfico
+                XFCE4, gerenciar suas conexões de rede e utilizar o
+                TediOS Update para controlar as atualizações do sistema.
             </p>
         </section>
 
         <section class="steps">
+
             <article class="step">
                 <div class="step-head">
                     <div class="number">1</div>
@@ -247,13 +237,13 @@
                 </div>
 
                 <p class="description">
-                    Habilita o repositório community e instala o NetworkManager,
-                    suporte Wi-Fi e firmwares disponíveis para diferentes
-                    adaptadores USB.
+                    Habilita o repositório community e instala o
+                    NetworkManager, suporte Wi-Fi e firmwares disponíveis
+                    para diferentes adaptadores USB.
                 </p>
 
                 <div class="command">
-                    <code id="command1">sed -i 's|^#\\(.*community.*\\)$|\\1|' /etc/apk/repositories && apk update && apk add linux-firmware networkmanager networkmanager-wifi networkmanager-openrc network-manager-applet</code>
+                    <code id="command1">sed -i 's|^#\(.*community.*\)$|\1|' /etc/apk/repositories && apk update && apk add linux-firmware networkmanager networkmanager-wifi networkmanager-openrc network-manager-applet</code>
                     <button onclick="copyCommand('command1', this)">Copiar</button>
                 </div>
             </article>
@@ -265,8 +255,8 @@
                 </div>
 
                 <p class="description">
-                    Instala curl e wget, ferramentas utilizadas para baixar
-                    arquivos e executar o instalador da TediOS.
+                    Instala curl e wget, ferramentas utilizadas para
+                    baixar arquivos e executar o instalador do TediOS.
                 </p>
 
                 <div class="command">
@@ -282,8 +272,9 @@
                 </div>
 
                 <p class="description">
-                    Baixa o instalador oficial do repositório e executa
-                    a configuração do ambiente.
+                    Baixa o instalador oficial do repositório e configura
+                    o XFCE4, os componentes do sistema e o aplicativo
+                    TediOS Update.
                 </p>
 
                 <div class="command">
@@ -291,13 +282,43 @@
                     <button onclick="copyCommand('command3', this)">Copiar</button>
                 </div>
             </article>
+
+            <article class="step">
+                <div class="step-head">
+                    <div class="number">4</div>
+                    <h2>Gerenciar atualizações</h2>
+                </div>
+
+                <p class="description">
+                    O TediOS Update é o aplicativo de gerenciamento
+                    de atualizações do TediOS. Ele foi desenvolvido
+                    em Python com GTK 3 para integração com XFCE4.
+                    A intenção é permitir verificar atualizações e
+                    solicitar autorização antes de cada atualização.
+                </p>
+
+                <div class="command">
+                    <code id="command4">tedios-update</code>
+                    <button onclick="copyCommand('command4', this)">Copiar</button>
+                </div>
+            </article>
+
         </section>
+
+        <div class="notice">
+            <strong>TediOS Update:</strong>
+            o instalador não executa automaticamente
+            <code>apk upgrade</code>. As atualizações de pacotes
+            deverão ser controladas pelo aplicativo, com autorização
+            do usuário.
+        </div>
 
         <div class="warning">
             <strong>Antes de começar:</strong>
-            faça backup dos seus arquivos e utilize uma conexão com a internet.
-            O instalador precisa baixar pacotes do Alpine. O suporte a cada
-            adaptador Wi-Fi depende do chipset e do kernel instalado.
+            faça backup dos seus arquivos e utilize uma conexão
+            com a internet. O instalador precisa baixar pacotes
+            do Alpine. O suporte a cada adaptador Wi-Fi depende
+            do chipset e do kernel instalado.
             O instalador também não configura login automático como root.
         </div>
     </main>
@@ -315,11 +336,13 @@
             try {
                 await navigator.clipboard.writeText(text);
                 button.textContent = "Copiado!";
+
                 setTimeout(() => {
                     button.textContent = "Copiar";
                 }, 1600);
             } catch (error) {
                 button.textContent = "Erro ao copiar";
+
                 setTimeout(() => {
                     button.textContent = "Copiar";
                 }, 1600);
@@ -328,3 +351,4 @@
     </script>
 </body>
 </html>
+```
