@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 # TediOS Update
-# Version: 2.0
+# Version: 3.0
 # Python 3 + GTK 3
 # Desktop environment: XFCE4
 
@@ -16,7 +16,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
 APP_NAME = "TediOS Update"
-APP_VERSION = "2.0"
+APP_VERSION = "3.0"
 
 APP_DIR = "/opt/tedios-update"
 UPDATER_PATH = os.path.join(APP_DIR, "updater.py")
@@ -39,6 +39,7 @@ class TediOSUpdate(Gtk.Application):
         self.uninstall_button = None
 
         self.installed_version = None
+        self.latest_version = None
         self.available_versions = []
 
         self.busy = False
@@ -56,7 +57,7 @@ class TediOSUpdate(Gtk.Application):
         self.create_window()
         self.window.show_all()
 
-        self.set_action_buttons(False)
+        self.set_action_buttons()
 
     # --------------------------------------------------
     # MAIN WINDOW
@@ -69,7 +70,7 @@ class TediOSUpdate(Gtk.Application):
             title=APP_NAME
         )
 
-        self.window.set_default_size(700, 500)
+        self.window.set_default_size(720, 520)
         self.window.set_position(Gtk.WindowPosition.CENTER)
 
         main_box = Gtk.Box(
@@ -87,19 +88,34 @@ class TediOSUpdate(Gtk.Application):
         # HEADER
 
         header = Gtk.Label()
+
         header.set_markup(
-            "<span size='xx-large' weight='bold'>TediOS Update</span>"
+            "<span size='xx-large' weight='bold'>"
+            "TediOS Update"
+            "</span>"
         )
+
         header.set_halign(Gtk.Align.START)
 
-        main_box.pack_start(header, False, False, 0)
+        main_box.pack_start(
+            header,
+            False,
+            False,
+            0
+        )
 
         subtitle = Gtk.Label(
             label="Gerenciador de atualizações do TediOS"
         )
+
         subtitle.set_halign(Gtk.Align.START)
 
-        main_box.pack_start(subtitle, False, False, 0)
+        main_box.pack_start(
+            subtitle,
+            False,
+            False,
+            0
+        )
 
         main_box.pack_start(
             Gtk.Separator(
@@ -139,9 +155,12 @@ class TediOSUpdate(Gtk.Application):
         )
 
         self.results_view = Gtk.TextView()
+
         self.results_view.set_editable(False)
         self.results_view.set_cursor_visible(False)
-        self.results_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.results_view.set_wrap_mode(
+            Gtk.WrapMode.WORD_CHAR
+        )
 
         results_scroll.add(self.results_view)
         results_frame.add(results_scroll)
@@ -163,6 +182,7 @@ class TediOSUpdate(Gtk.Application):
         self.check_button = Gtk.Button(
             label="Verificar atualizações"
         )
+
         self.check_button.connect(
             "clicked",
             self.on_check_updates
@@ -178,6 +198,7 @@ class TediOSUpdate(Gtk.Application):
         self.install_button = Gtk.Button(
             label="Instalar atualização"
         )
+
         self.install_button.connect(
             "clicked",
             self.on_install_update
@@ -193,6 +214,7 @@ class TediOSUpdate(Gtk.Application):
         self.uninstall_button = Gtk.Button(
             label="Desinstalar versão"
         )
+
         self.uninstall_button.connect(
             "clicked",
             self.on_uninstall_version
@@ -249,16 +271,22 @@ class TediOSUpdate(Gtk.Application):
     # BUTTON STATE
     # --------------------------------------------------
 
-    def set_action_buttons(self, enabled):
+    def set_action_buttons(self):
 
-        self.check_button.set_sensitive(enabled)
+        if self.busy:
+            self.check_button.set_sensitive(False)
+            self.install_button.set_sensitive(False)
+            self.uninstall_button.set_sensitive(False)
+            return
+
+        self.check_button.set_sensitive(True)
 
         self.install_button.set_sensitive(
-            enabled and bool(self.available_versions)
+            bool(self.available_versions)
         )
 
         self.uninstall_button.set_sensitive(
-            enabled and self.installed_version is not None
+            self.installed_version is not None
         )
 
     # --------------------------------------------------
@@ -272,14 +300,15 @@ class TediOSUpdate(Gtk.Application):
 
         if not os.path.isfile(UPDATER_PATH):
             self.show_error(
-                "O arquivo updater.py não foi encontrado em:\n"
+                "O arquivo updater.py não foi encontrado:\n"
                 + UPDATER_PATH
             )
             return
 
+        # A verificação não recebe argumentos.
         self.start_operation(
             "Verificando atualizações...",
-            ["--check"],
+            [],
             "check"
         )
 
@@ -294,15 +323,14 @@ class TediOSUpdate(Gtk.Application):
 
         if not self.available_versions:
             self.show_info(
-                "Nenhuma atualização disponível.\n"
+                "Nenhuma atualização disponível.\n\n"
                 "Verifique novamente antes de continuar."
             )
             return
 
-        version = self.choose_version()
-
-        if not version:
-            return
+        # O updater exige instalações sequenciais.
+        # Portanto, somente a próxima versão pode ser instalada.
+        version = self.available_versions[0]["version"]
 
         dialog = Gtk.MessageDialog(
             transient_for=self.window,
@@ -313,9 +341,11 @@ class TediOSUpdate(Gtk.Application):
         )
 
         dialog.format_secondary_text(
-            f"Você deseja instalar a versão {version}?\n\n"
-            "O TediOS Update executará o script dessa versão.\n"
-            "A operação só continuará após sua autorização."
+            f"Versão instalada: {self.installed_version}\n"
+            f"Nova versão: {version}\n\n"
+            "O TediOS Update irá baixar e executar "
+            "o script de atualização dessa versão.\n\n"
+            "Deseja continuar?"
         )
 
         response = dialog.run()
@@ -345,21 +375,23 @@ class TediOSUpdate(Gtk.Application):
             )
             return
 
+        version = self.installed_version
+
         dialog = Gtk.MessageDialog(
             transient_for=self.window,
             flags=Gtk.DialogFlags.MODAL,
             message_type=Gtk.MessageType.WARNING,
             buttons=Gtk.ButtonsType.YES_NO,
-            text="Desinstalar versão"
+            text="Confirmar desinstalação"
         )
 
         dialog.format_secondary_text(
-            f"Você deseja desinstalar a versão "
-            f"{self.installed_version}?\n\n"
-            "Somente a versão mais recente poderá ser "
+            f"Você deseja desinstalar a versão {version}?\n\n"
+            "Somente a versão mais recente pode ser "
             "desinstalada.\n\n"
-            "Essa operação pode remover componentes "
-            "instalados por essa versão."
+            "Os componentes instalados por essa versão "
+            "poderão ser removidos.\n\n"
+            "Deseja continuar?"
         )
 
         response = dialog.run()
@@ -369,75 +401,10 @@ class TediOSUpdate(Gtk.Application):
             return
 
         self.start_operation(
-            "Desinstalando versão...",
-            ["--uninstall"],
+            f"Desinstalando TediOS {version}...",
+            ["--uninstall", version],
             "uninstall"
         )
-
-    # --------------------------------------------------
-    # VERSION SELECTION
-    # --------------------------------------------------
-
-    def choose_version(self):
-
-        dialog = Gtk.Dialog(
-            title="Selecionar atualização",
-            transient_for=self.window,
-            flags=Gtk.DialogFlags.MODAL
-        )
-
-        dialog.add_button(
-            "Cancelar",
-            Gtk.ResponseType.CANCEL
-        )
-
-        dialog.add_button(
-            "Continuar",
-            Gtk.ResponseType.OK
-        )
-
-        content = dialog.get_content_area()
-
-        label = Gtk.Label(
-            label="Selecione a versão que deseja instalar:"
-        )
-
-        label.set_margin_top(12)
-        label.set_margin_bottom(8)
-
-        content.pack_start(
-            label,
-            False,
-            False,
-            0
-        )
-
-        combo = Gtk.ComboBoxText()
-
-        for version in self.available_versions:
-            combo.append_text(version)
-
-        combo.set_active(0)
-
-        content.pack_start(
-            combo,
-            False,
-            False,
-            8
-        )
-
-        dialog.show_all()
-
-        response = dialog.run()
-
-        selected = None
-
-        if response == Gtk.ResponseType.OK:
-            selected = combo.get_active_text()
-
-        dialog.destroy()
-
-        return selected
 
     # --------------------------------------------------
     # OPERATION
@@ -449,8 +416,7 @@ class TediOSUpdate(Gtk.Application):
             return
 
         self.busy = True
-
-        self.set_action_buttons(False)
+        self.set_action_buttons()
 
         self.status_label.set_text(status)
 
@@ -466,6 +432,28 @@ class TediOSUpdate(Gtk.Application):
 
         thread.start()
 
+    # --------------------------------------------------
+    # JSON OUTPUT
+    # --------------------------------------------------
+
+    def extract_json(self, output):
+
+        # A verificação imprime um cabeçalho antes do JSON.
+        # Procuramos o início do objeto JSON.
+
+        start = output.find("{")
+
+        if start == -1:
+            raise ValueError(
+                "O gerenciador não retornou dados JSON."
+            )
+
+        return json.loads(output[start:])
+
+    # --------------------------------------------------
+    # WORKER
+    # --------------------------------------------------
+
     def operation_worker(self, arguments, operation):
 
         try:
@@ -480,19 +468,42 @@ class TediOSUpdate(Gtk.Application):
                 timeout=1200
             )
 
-            output = result.stdout or ""
+            stdout = result.stdout or ""
+            stderr = result.stderr or ""
 
-            if result.stderr:
-                output += "\n\nMensagens adicionais:\n"
-                output += result.stderr
+            if operation == "check":
 
-            success = result.returncode == 0
+                data = self.extract_json(stdout)
+
+                success = not bool(data.get("errors"))
+
+                output = self.format_check_result(data)
+
+            else:
+
+                data = self.extract_json(stdout)
+
+                success = (
+                    result.returncode == 0
+                    and data.get("success") is True
+                )
+
+                output = data.get("output", "")
+
+                errors = data.get("errors", "")
+
+                if errors:
+                    output += "\n\nErros:\n" + str(errors)
+
+            if stderr:
+                output += "\n\nMensagens adicionais:\n" + stderr
 
             GLib.idle_add(
                 self.operation_finished,
                 success,
                 output,
-                operation
+                operation,
+                data
             )
 
         except subprocess.TimeoutExpired:
@@ -501,7 +512,8 @@ class TediOSUpdate(Gtk.Application):
                 self.operation_finished,
                 False,
                 "A operação ultrapassou o tempo limite.",
-                operation
+                operation,
+                None
             )
 
         except Exception as error:
@@ -510,14 +522,124 @@ class TediOSUpdate(Gtk.Application):
                 self.operation_finished,
                 False,
                 str(error),
-                operation
+                operation,
+                None
             )
+
+    # --------------------------------------------------
+    # FORMAT CHECK RESULT
+    # --------------------------------------------------
+
+    def format_check_result(self, data):
+
+        self.installed_version = data.get(
+            "installed_version"
+        )
+
+        self.latest_version = data.get(
+            "latest_version"
+        )
+
+        self.available_versions = data.get(
+            "available_versions",
+            []
+        )
+
+        lines = []
+
+        lines.append("VERIFICAÇÃO CONCLUÍDA")
+        lines.append("=" * 40)
+
+        lines.append(
+            f"Versão instalada: "
+            f"{self.installed_version or 'Desconhecida'}"
+        )
+
+        lines.append(
+            f"Última versão disponível: "
+            f"{self.latest_version or 'Desconhecida'}"
+        )
+
+        lines.append("")
+
+        if self.available_versions:
+
+            lines.append("ATUALIZAÇÕES DO TEDIOS:")
+
+            for item in self.available_versions:
+
+                version = item.get("version", "Desconhecida")
+
+                lines.append(f"  - TediOS {version}")
+
+            lines.append("")
+            lines.append(
+                "A instalação deve seguir a ordem das versões."
+            )
+
+            lines.append(
+                "A próxima versão será instalada primeiro."
+            )
+
+        else:
+
+            lines.append(
+                "O TediOS já está atualizado."
+            )
+
+        lines.append("")
+        lines.append("ATUALIZAÇÕES DO ALPINE LINUX:")
+
+        packages = data.get(
+            "alpine_packages",
+            []
+        )
+
+        if packages:
+
+            lines.extend(packages)
+
+        else:
+
+            lines.append(
+                "Nenhuma atualização de pacote encontrada."
+            )
+
+        lines.append("")
+        lines.append("RESUMO:")
+
+        lines.append(
+            f"Pacotes Alpine: {data.get('total_alpine', 0)}"
+        )
+
+        lines.append(
+            f"Atualizações TediOS: "
+            f"{len(self.available_versions)}"
+        )
+
+        errors = data.get("errors", [])
+
+        if errors:
+
+            lines.append("")
+            lines.append("AVISOS E ERROS:")
+
+            for error in errors:
+                lines.append(f"- {error}")
+
+        return "\n".join(lines)
 
     # --------------------------------------------------
     # OPERATION FINISHED
     # --------------------------------------------------
 
-    def operation_finished(self, success, output, operation):
+    def operation_finished(
+        self,
+        success,
+        output,
+        operation,
+        data
+    ):
 
         self.busy = False
 
@@ -527,19 +649,31 @@ class TediOSUpdate(Gtk.Application):
 
         if success:
 
-            self.status_label.set_text(
-                "Operação concluída com sucesso."
-            )
+            if operation == "check":
 
-            if operation in ("install", "uninstall"):
+                self.status_label.set_text(
+                    "Verificação concluída."
+                )
+
+            else:
+
+                self.status_label.set_text(
+                    "Operação concluída com sucesso."
+                )
+
+                # Atualiza as informações depois de instalar
+                # ou desinstalar uma versão.
                 self.available_versions = []
                 self.installed_version = None
+                self.latest_version = None
 
-                self.set_results(
-                    output
-                    + "\n\nVerifique novamente para atualizar "
-                    "as informações das versões."
+                self.set_action_buttons()
+
+                GLib.idle_add(
+                    self.refresh_after_operation
                 )
+
+                return False
 
         else:
 
@@ -547,8 +681,17 @@ class TediOSUpdate(Gtk.Application):
                 "A operação encontrou um problema."
             )
 
-        self.set_action_buttons(True)
+        self.set_action_buttons()
 
+        return False
+
+    # --------------------------------------------------
+    # REFRESH AFTER INSTALL / UNINSTALL
+    # --------------------------------------------------
+
+    def refresh_after_operation(self):
+
+        self.on_check_updates(None)
         return False
 
     # --------------------------------------------------
