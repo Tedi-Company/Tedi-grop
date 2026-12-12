@@ -253,7 +253,7 @@
                 </p>
 
                 <div class="command">
-                    <code id="command1">su -c "sed -i 's|^#\\(.*community.*\\)$|\\1|' /etc/apk/repositories && apk update && apk add linux-firmware networkmanager networkmanager-wifi networkmanager-openrc network-manager-applet"</code>
+                    <code id="command1">sed -i 's|^#\\(.*community.*\\)$|\\1|' /etc/apk/repositories && apk update && apk add linux-firmware networkmanager networkmanager-wifi networkmanager-openrc network-manager-applet</code>
                     <button onclick="copyCommand('command1', this)">Copiar</button>
                 </div>
             </article>
@@ -270,7 +270,7 @@
                 </p>
 
                 <div class="command">
-                    <code id="command2">su -c 'apk add curl wget'</code>
+                    <code id="command2">apk add curl wget</code>
                     <button onclick="copyCommand('command2', this)">Copiar</button>
                 </div>
             </article>
@@ -287,7 +287,7 @@
                 </p>
 
                 <div class="command">
-                    <code id="command3">su -c 'curl -fsSL https://raw.githubusercontent.com/Tedi-Company/Tedi-grop/main/TediOS/alpine-linux/script.sh -o /tmp/tedios-install.sh && sh /tmp/tedios-install.sh'</code>
+                    <code id="command3">curl -fsSL https://raw.githubusercontent.com/Tedi-Company/Tedi-grop/main/TediOS/alpine-linux/script.sh -o /tmp/tedios-install.sh && sh /tmp/tedios-install.sh</code>
                     <button onclick="copyCommand('command3', this)">Copiar</button>
                 </div>
             </article>
