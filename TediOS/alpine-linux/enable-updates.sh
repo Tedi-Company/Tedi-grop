@@ -1,76 +1,163 @@
+```sh
 #!/bin/sh
 
 # TediOS Update - Enable Updates
-# Version: 1.0
+# Tedi Company
+# Version: 1.1
 
-set -e
+set -eu
 
 INSTALL_DIR="/opt/tedios-update"
 APP_DIR="/usr/share/applications"
 BIN_DIR="/usr/local/bin"
-SERVICE_DIR="/etc/local.d"
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-UPDATE_DIR="$SCRIPT_DIR/TediOS-Update"
+REPOSITORY="Tedi-Company/Tedi-grop"
+BRANCH="main"
+BASE_URL="https://raw.githubusercontent.com/$REPOSITORY/$BRANCH/TediOS/alpine-linux/TediOS-Update"
+
+TEMP_DIR="/tmp/tedios-update-install"
 
 echo "================================"
 echo "       TEDIOS UPDATE"
 echo "================================"
+echo
 
-# Check root permissions
+# --------------------------------------------------
+# 1. VERIFICAR ROOT
+# --------------------------------------------------
+
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Run this script as root:"
-    echo "doas sh enable-updates.sh"
+    echo "[ERRO] Este script precisa ser executado como root."
+    echo "Entre como root usando: su -"
+    echo "Depois execute novamente o script."
     exit 1
 fi
 
-# Check XFCE
+# --------------------------------------------------
+# 2. VERIFICAR ALPINE
+# --------------------------------------------------
+
+if [ ! -f /etc/alpine-release ]; then
+    echo "[ERRO] Este instalador foi feito para Alpine Linux."
+    exit 1
+fi
+
+if ! command -v apk >/dev/null 2>&1; then
+    echo "[ERRO] APK não encontrado."
+    exit 1
+fi
+
+# --------------------------------------------------
+# 3. VERIFICAR XFCE
+# --------------------------------------------------
+
 if ! command -v xfce4-session >/dev/null 2>&1; then
-    echo "Error: XFCE4 was not found."
+    echo "[ERRO] XFCE4 não foi encontrado."
+    echo "Instale o ambiente XFCE4 antes de continuar."
     exit 1
 fi
 
-# Check Python
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Installing Python..."
-    apk add python3
+# --------------------------------------------------
+# 4. VERIFICAR CONEXÃO E CURL
+# --------------------------------------------------
+
+if ! command -v curl >/dev/null 2>&1; then
+    echo "[INFO] Instalando curl..."
+    apk add curl
 fi
 
-# Install dependencies
-echo "Installing dependencies..."
-apk add py3-gobject3 gtk+3.0 curl
+# --------------------------------------------------
+# 5. INSTALAR DEPENDÊNCIAS
+# --------------------------------------------------
 
-# Check application files
-if [ ! -f "$UPDATE_DIR/main.py" ]; then
-    echo "Error: main.py not found in $UPDATE_DIR"
+echo "[INFO] Instalando dependências do aplicativo..."
+
+apk add \
+    python3 \
+    py3-gobject3 \
+    gtk+3.0
+
+# --------------------------------------------------
+# 6. BAIXAR ARQUIVOS
+# --------------------------------------------------
+
+echo
+echo "[INFO] Baixando TediOS Update do GitHub..."
+
+rm -rf "$TEMP_DIR"
+mkdir -p "$TEMP_DIR"
+
+download_file() {
+    FILE="$1"
+
+    if ! curl -fLsS \
+        --connect-timeout 15 \
+        --max-time 120 \
+        "$BASE_URL/$FILE" \
+        -o "$TEMP_DIR/$FILE"; then
+
+        echo "[ERRO] Não foi possível baixar $FILE."
+        rm -rf "$TEMP_DIR"
+        exit 1
+    fi
+
+    if [ ! -s "$TEMP_DIR/$FILE" ]; then
+        echo "[ERRO] O arquivo $FILE está vazio."
+        rm -rf "$TEMP_DIR"
+        exit 1
+    fi
+
+    echo "[OK] $FILE baixado."
+}
+
+download_file "main.py"
+download_file "updater.py"
+
+# --------------------------------------------------
+# 7. VERIFICAR ARQUIVOS
+# --------------------------------------------------
+
+if ! python3 -m py_compile \
+    "$TEMP_DIR/main.py" \
+    "$TEMP_DIR/updater.py"; then
+
+    echo "[ERRO] Os arquivos Python possuem erros de sintaxe."
+    rm -rf "$TEMP_DIR"
     exit 1
 fi
 
-if [ ! -f "$SCRIPT_DIR/updater.sh" ]; then
-    echo "Error: updater.sh not found."
-    exit 1
-fi
+# --------------------------------------------------
+# 8. INSTALAR APLICATIVO
+# --------------------------------------------------
 
-# Create directories
+echo
+echo "[INFO] Instalando TediOS Update..."
+
 mkdir -p "$INSTALL_DIR"
 mkdir -p "$APP_DIR"
 mkdir -p "$BIN_DIR"
 
-# Install application
-cp -R "$UPDATE_DIR/." "$INSTALL_DIR/"
-cp "$SCRIPT_DIR/updater.sh" "$INSTALL_DIR/updater.sh"
+install -m 644 "$TEMP_DIR/main.py" \
+    "$INSTALL_DIR/main.py"
 
-chmod +x "$INSTALL_DIR/updater.sh"
+install -m 644 "$TEMP_DIR/updater.py" \
+    "$INSTALL_DIR/updater.py"
 
-# Create launcher
+# --------------------------------------------------
+# 9. CRIAR LAUNCHER
+# --------------------------------------------------
+
 cat > "$BIN_DIR/tedios-update" <<'EOF'
 #!/bin/sh
 exec python3 /opt/tedios-update/main.py "$@"
 EOF
 
-chmod +x "$BIN_DIR/tedios-update"
+chmod 755 "$BIN_DIR/tedios-update"
 
-# Create desktop entry
+# --------------------------------------------------
+# 10. CRIAR ATALHO XFCE
+# --------------------------------------------------
+
 cat > "$APP_DIR/tedios-update.desktop" <<'EOF'
 [Desktop Entry]
 Version=1.0
@@ -86,8 +173,29 @@ EOF
 
 chmod 644 "$APP_DIR/tedios-update.desktop"
 
-echo ""
-echo "TediOS Update was successfully enabled!"
-echo "You can open it from the XFCE applications menu."
-echo ""
-echo "Command: tedios-update"
+# --------------------------------------------------
+# 11. LIMPEZA
+# --------------------------------------------------
+
+rm -rf "$TEMP_DIR"
+
+# --------------------------------------------------
+# 12. FINALIZAÇÃO
+# --------------------------------------------------
+
+echo
+echo "================================"
+echo "  TEDIOS UPDATE INSTALADO!"
+echo "================================"
+echo
+echo "[OK] Aplicativo instalado."
+echo "[OK] Arquivos baixados do GitHub."
+echo "[OK] Launcher criado."
+echo "[OK] Atalho do XFCE4 criado."
+echo
+echo "Abra pelo menu de aplicativos do XFCE4"
+echo "ou execute:"
+echo
+echo "tedios-update"
+echo
+```
