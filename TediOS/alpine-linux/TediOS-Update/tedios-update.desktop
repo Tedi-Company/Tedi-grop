@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=TediOS Update
+GenericName=Gerenciador de Atualizações
+Comment=Verifique e gerencie atualizações do TediOS e Alpine Linux
+Exec=tedios-update
+Icon=system-software-update
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+Keywords=Update;TediOS;Alpine;Atualizações;
